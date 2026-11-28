@@ -1,0 +1,82 @@
+name: Publish portfolio
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '23 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: portfolio-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.source.outputs.changed }}
+    steps:
+      - name: Read public portfolio source
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch main --single-branch https://github.com/ManuRamosDelgado/manu-tech-portfolio.git source
+          revision="$(git -C source rev-parse HEAD)"
+          echo "Source revision: $revision"
+          current="$(curl -fsSL --max-time 10 -H 'Cache-Control: no-cache' "https://manuramosdelgado.github.io/source-revision.txt?rev=$revision" || true)"
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$current" == "$revision" ]]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Assemble static site
+        if: steps.source.outputs.changed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p _site
+          python3 - <<'PY'
+          import pathlib, shutil, subprocess
+          src = pathlib.Path('source')
+          dst = pathlib.Path('_site')
+          suffixes = {'.html','.css','.js','.webmanifest','.pdf','.png','.jpg','.jpeg','.webp','.svg','.ico','.woff','.woff2','.mp4','.webm'}
+          old = 'https://manuramosdelgado.github.io/manu-tech-portfolio/'
+          new = 'https://manuramosdelgado.github.io/'
+          for name in subprocess.check_output(['git','-C','source','ls-files','-z']).decode().split('\0'):
+              p = pathlib.Path(name)
+              if not name or any(part.startswith('.') for part in p.parts): continue
+              if len(p.parts) > 1 and p.parts[0] != 'assets': continue
+              if p.suffix.lower() not in suffixes or not (src/p).is_file() or (src/p).is_symlink(): continue
+              (dst/p).parent.mkdir(parents=True,exist_ok=True)
+              if p.suffix.lower()=='.html':
+                  (dst/p).write_text((src/p).read_text(encoding='utf-8').replace(old,new),encoding='utf-8')
+              else:
+                  shutil.copyfile(src/p,dst/p)
+          for f in ['index.html','cv.html','project-faro.html','project-manu-os.html','project-underyard.html','Manu_Ramos_Delgado_CV.pdf','portfolio-v5.css','portfolio-v5.js']:
+              assert (dst/f).is_file(),f
+          assert (dst/'Manu_Ramos_Delgado_CV.pdf').read_bytes().startswith(b'%PDF-')
+          (dst/'source-revision.txt').write_text(subprocess.check_output(['git','-C','source','rev-parse','HEAD']).decode().strip()+'\n')
+          PY
+      - name: Upload site
+        if: steps.source.outputs.changed == 'true'
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+  deploy:
+    if: needs.build.outputs.changed == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
