@@ -38,25 +38,22 @@ jobs:
           set -euo pipefail
           mkdir -p _site
           python3 - <<'PY'
-          import pathlib, shutil, subprocess
+          import pathlib, shutil, subprocess, json, hashlib
           src = pathlib.Path('source')
           dst = pathlib.Path('_site')
-          suffixes = {'.html','.css','.js','.webmanifest','.pdf','.png','.jpg','.jpeg','.webp','.svg','.ico','.woff','.woff2','.mp4','.webm'}
-          old = 'https://manuramosdelgado.github.io/manu-tech-portfolio/'
-          new = 'https://manuramosdelgado.github.io/'
-          for name in subprocess.check_output(['git','-C','source','ls-files','-z']).decode().split('\0'):
-              p = pathlib.Path(name)
-              if not name or any(part.startswith('.') for part in p.parts): continue
-              if len(p.parts) > 1 and p.parts[0] != 'assets': continue
-              if p.suffix.lower() not in suffixes or not (src/p).is_file() or (src/p).is_symlink(): continue
-              (dst/p).parent.mkdir(parents=True,exist_ok=True)
-              if p.suffix.lower()=='.html':
-                  (dst/p).write_text((src/p).read_text(encoding='utf-8').replace(old,new),encoding='utf-8')
-              else:
-                  shutil.copyfile(src/p,dst/p)
-          for f in ['index.html','cv.html','project-faro.html','project-manu-os.html','project-underyard.html','Manu_Ramos_Delgado_CV.pdf','portfolio-v5.css','portfolio-v5.js']:
-              assert (dst/f).is_file(),f
-          assert (dst/'Manu_Ramos_Delgado_CV.pdf').read_bytes().startswith(b'%PDF-')
+          manifest = json.loads((src/'public-release.json').read_text(encoding='utf-8'))
+          for name, digest in manifest['files'].items():
+              p = pathlib.PurePosixPath(name)
+              assert not p.is_absolute() and all(not x.startswith('.') for x in p.parts), name
+              assert len(p.parts) == 1 or p.parts[0] == 'assets', name
+              f = src/p
+              assert f.is_file() and not f.is_symlink(), name
+              assert hashlib.sha256(f.read_bytes()).hexdigest() == digest, name
+              (dst/p).parent.mkdir(parents=True, exist_ok=True)
+              shutil.copyfile(f, dst/p)
+          for f in ['index.html','cv.html','project-faro.html','project-manu-os.html','project-underyard.html','project-ya-en-orden.html','Manu_Ramos_Delgado_CV.pdf','home-v65-1.css']:
+              assert (dst/f).is_file(), f
+          (dst/'release-version.txt').write_text(manifest['version']+'\n')
           (dst/'source-revision.txt').write_text(subprocess.check_output(['git','-C','source','rev-parse','HEAD']).decode().strip()+'\n')
           PY
       - name: Upload site
