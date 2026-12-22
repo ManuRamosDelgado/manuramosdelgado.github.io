@@ -51,7 +51,7 @@ jobs:
               assert hashlib.sha256(f.read_bytes()).hexdigest() == digest, name
               (dst/p).parent.mkdir(parents=True, exist_ok=True)
               shutil.copyfile(f, dst/p)
-          for f in ['index.html','cv.html','project-faro.html','project-manu-os.html','project-underyard.html','project-ya-en-orden.html','Manu_Ramos_Delgado_CV.pdf','home-v65-1.css']:
+          for f in ['index.html','cv.html','project-faro.html','project-manu-os.html','project-underyard.html','Manu_Ramos_Delgado_CV.pdf','home-v65-1.css']:
               assert (dst/f).is_file(), f
           (dst/'release-version.txt').write_text(manifest['version']+'\n')
           (dst/'source-revision.txt').write_text(subprocess.check_output(['git','-C','source','rev-parse','HEAD']).decode().strip()+'\n')
